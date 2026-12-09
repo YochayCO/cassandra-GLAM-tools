@@ -18,17 +18,22 @@ def _daily_insert(glams, filepath, date_val, pos, should_exit):
         dailyinsert_from_file(glams, filepath, date_val, pos, should_exit)
     except Exception as e:
         logging.exception(e)
-    close_glams_connections(glams)
+        raise  # let the parent see this day failed
+    finally:
+        close_glams_connections(glams)
 
 def fill_gaps(start_date, end_date, glams, num_of_workers):
     date_val = start_date
     futures = []
+    dates = []
     for glam in glams:
         del glam['conn']
     manager = multiprocessing.Manager()
     should_exit = manager.Event()
-    # Using ProcessPoolExecutor to utulize multiple cores which are not available when using ThreadPoolExecutor
-    with ProcessPoolExecutor(num_of_workers) as executor:
+    # Using ProcessPoolExecutor to utulize multiple cores which are not available when using ThreadPoolExecutor.
+    # max_tasks_per_child=1: each day gets a fresh worker process, since a long-lived worker
+    # leaks ~0.6GB per day processed and eventually gets OOM-killed.
+    with ProcessPoolExecutor(num_of_workers, max_tasks_per_child=1) as executor:
         def shutdown_handler(signum, frame):
             for future in futures:
                 future.cancel()
@@ -40,12 +45,21 @@ def fill_gaps(start_date, end_date, glams, num_of_workers):
             try:
                 filepath = get_nfs_file_path(date_val)
                 futures.append(executor.submit(_daily_insert, glams, filepath, date_val, i % num_of_workers, should_exit))
+                dates.append(date_val)
                 date_val = date_val + timedelta(days=1)
                 i += 1
             except Exception as err:
                 logging.error(f"Error loading mediacount for date {date_val}:\n{err}")
 
-def _main(start_date: date, end_date: date, glams_names: List[str], num_of_workers):
+    # Collect days whose worker raised or died (e.g. OOM-killed -> BrokenProcessPool)
+    failed_dates = []
+    for future_date, future in zip(dates, futures):
+        if future.cancelled() or future.exception() is not None:
+            failed_dates.append(future_date)
+            logging.error(f"Failed loading mediacounts for {future_date}: {None if future.cancelled() else repr(future.exception())}")
+    return failed_dates
+
+def _main(start_date: date, end_date: date, glams_names: List[str], num_of_workers, refresh=True):
     glams = get_active_glams()
     if glams_names != None:
         glams = list(
@@ -57,10 +71,15 @@ def _main(start_date: date, end_date: date, glams_names: List[str], num_of_worke
     open_glams_connections(glams)
     load_glams_images(glams)
     close_glams_connections(glams)
-    fill_gaps(start_date, end_date, glams, num_of_workers)
-    open_glams_connections(glams)
-    refresh_glams_visualizations(glams)
-    close_glams_connections(glams)
+    failed_dates = fill_gaps(start_date, end_date, glams, num_of_workers)
+    # Refresh even on partial failure, so the days that did load become visible
+    if refresh:
+        open_glams_connections(glams)
+        refresh_glams_visualizations(glams)
+        close_glams_connections(glams)
+    if failed_dates:
+        logging.error(f"Fill gaps finished with {len(failed_dates)} failed day(s): {', '.join(map(str, failed_dates))}")
+        sys.exit(1)
 
 
 if __name__ == '__main__':
@@ -74,6 +93,9 @@ if __name__ == '__main__':
     parser.add_argument("--glams", nargs='+', type=str,
                         help="Glam names to process (deafult to all)")
     parser.add_argument("--workers", type=int, help="Number of concurrent workers (default 1)", default=1)
+    parser.add_argument("--no_refresh", action="store_true",
+                        help="Skip refreshing the materialized views at the end (refresh later in one go)")
     args = parser.parse_args()
-    _main(args.start_date, end_date=args.end_date, glams_names=args.glams, num_of_workers=args.workers)
+    _main(args.start_date, end_date=args.end_date, glams_names=args.glams, num_of_workers=args.workers,
+          refresh=not args.no_refresh)
     logging.info(f"Fill gaps done")
