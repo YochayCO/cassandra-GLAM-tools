@@ -94,7 +94,7 @@ A Logs folder will be created, every day  at 4:00 AM a new file will be added wi
 
 ```bash
 export ENV=production
-pm2 start new_glam_listener.py --interpreter python3 -- -e production
+pm2 start new_glam_listener.py --interpreter venv/bin/python -- -e production
 ```
 
 You can see the logs by running th following command:
