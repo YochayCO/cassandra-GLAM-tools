@@ -5,9 +5,11 @@
 #     published, it runs daily.py (etl.js + yesterday's mediacounts + views refresh).
 #   - Refreshes the views at the end of each month, so the month becomes visible.
 #   - Only one heavy process runs at a time (the VM can't hold two in RAM).
-#   - Since daily.py is run from here every day from Dec 9 on, it covers Dec 8 onward,
-#     so the backfill itself only needs to reach Dec 7.
+#   - Retries a failed step (e.g. the DB restarting / in recovery mode) before giving up.
 #   - When done, hands the daily job back to the pm2 cron (0 4 * * *).
+#
+# History: Oct 1-19 loaded originally; Oct 20-31 and Nov 1-7 by earlier runs of this script;
+# daily.py (run from here) loaded Dec 8-11. Stopped Dec 12 15:41 when the DB crashed.
 #
 # Run with: pm2 start backfill_months.sh --name backfill-months --interpreter bash --no-autorestart
 
@@ -21,15 +23,34 @@ NFS_DIR=/mnt/nfs/dumps-clouddumps1002.wikimedia.org/other/mediacounts/daily
 LOG="$SERVICES_DIR/Logs/backfill_months.log"
 STATE_DIR="$SERVICES_DIR/Logs/backfill_state"   # holds daily_done_<UTC date> markers
 DAILY_HOUR=4                                     # same as the pm2 cron
+MAX_ATTEMPTS=8                                   # per step
+RETRY_WAIT=900                                   # seconds between attempts (15 min)
 mkdir -p Logs "$STATE_DIR"
 
 log() { echo "$(date -u '+%F %T') UTC  $*" | tee -a "$LOG"; }
 next_day() { date -u -d "$1 + 1 day" +%F; }
 dump_exists() { [ -f "$NFS_DIR/$(date -d "$1" +%Y)/mediacounts.$1.v00.tsv.bz2" ]; }
 
+# run_with_retry DESCRIPTION CMD... -> retries CMD; exits the whole script if it keeps failing
+run_with_retry() {
+  local desc="$1"; shift
+  local attempt
+  for (( attempt = 1; attempt <= MAX_ATTEMPTS; attempt++ )); do
+    if "$@"; then
+      return 0
+    fi
+    log "  attempt $attempt/$MAX_ATTEMPTS of $desc failed"
+    (( attempt < MAX_ATTEMPTS )) && sleep "$RETRY_WAIT"
+  done
+  log "FAILED $desc after $MAX_ATTEMPTS attempts. Stopping; daily cron NOT re-enabled."
+  exit 1
+}
+
 # Runs daily.py if today's daily is due and hasn't run yet.
+# daily.py exits 0 even when it fails internally, so its log is checked too;
+# on failure the day is not marked done and it is retried at the next opportunity.
 maybe_run_daily() {
-  local today hour yesterday
+  local today hour yesterday daily_log lines_before rc
   today=$(date -u +%F)
   hour=$(date -u +%H)
   [ -f "$STATE_DIR/daily_done_$today" ] && return 0
@@ -39,39 +60,49 @@ maybe_run_daily() {
     log "daily due, but dump for $yesterday not published yet; retrying after the next backfill day"
     return 0
   fi
+  daily_log="Logs/cronjob_$today.log"
+  lines_before=$( [ -f "$daily_log" ] && wc -l < "$daily_log" || echo 0 )
   log "START daily.py (loads $yesterday)"
   venv/bin/python daily.py
-  log "DONE  daily.py (exit $?; details in Logs/cronjob_$today.log)"
+  rc=$?
+  if (( rc != 0 )) || tail -n +"$((lines_before + 1))" "$daily_log" 2>/dev/null | grep -q 'Error running daily.js'; then
+    log "FAILED daily.py (exit $rc; see $daily_log). Will retry after the next backfill day."
+    return 0
+  fi
+  log "DONE  daily.py (details in $daily_log)"
   touch "$STATE_DIR/daily_done_$today"
 }
 
-# fill_month START END -> backfills [START, END) day by day, then refreshes the views
-fill_month() {
+# fill_days START END -> backfills [START, END) one day at a time, no views refresh
+fill_days() {
   local d="$1" end="$2"
-  log "START month $1 -> $2 (exclusive)"
   while [[ "$d" < "$end" ]]; do
     maybe_run_daily
     log "  backfill $d"
-    if ! venv/bin/python fill_gaps.py --start_date "$d" --end_date "$(next_day "$d")" --workers 1 --no_refresh; then
-      log "FAILED backfill of $d. Stopping; daily cron NOT re-enabled."
-      exit 1
-    fi
+    run_with_retry "backfill of $d" \
+      venv/bin/python fill_gaps.py --start_date "$d" --end_date "$(next_day "$d")" --workers 1 --no_refresh
     d=$(next_day "$d")
   done
-  maybe_run_daily
-  log "  refreshing views for month $1 -> $2"
-  # start == end: loads no days, only refreshes the materialized views
-  if ! venv/bin/python fill_gaps.py --start_date "$end" --end_date "$end" --workers 1; then
-    log "FAILED views refresh after month $1 -> $2. Stopping; daily cron NOT re-enabled."
-    exit 1
-  fi
-  log "DONE  month $1 -> $2 (views refreshed)"
 }
 
-log "===== backfill_months starting (interleaved with daily) ====="
-fill_month 2026-10-26 2026-11-01   # October (Oct 1-19 loaded originally, Oct 20-25 by earlier runs)
-fill_month 2026-11-01 2026-12-01   # November
-fill_month 2026-12-01 2026-12-08   # December 1-7 (daily.py, run from here, covers Dec 8 onward)
+# refresh_views LABEL -> refreshes the materialized views (fill_gaps with start == end loads no days)
+refresh_views() {
+  maybe_run_daily
+  log "  refreshing views ($1)"
+  run_with_retry "views refresh ($1)" \
+    venv/bin/python fill_gaps.py --start_date 2026-01-01 --end_date 2026-01-01 --workers 1
+  log "DONE  $1 (views refreshed)"
+}
+
+log "===== backfill_months starting (resume after DB crash) ====="
+log "START November (from Nov 8; re-running it since the DB crashed right after it)"
+fill_days 2026-11-08 2026-12-01
+refresh_views "November"
+
+log "START December (Dec 1-7, Dec 12-13; daily.py covers Dec 8-11 and Dec 14 onward)"
+fill_days 2026-12-01 2026-12-08
+fill_days 2026-12-12 2026-12-14
+refresh_views "December"
 maybe_run_daily
 
 # Hand over to the pm2 cron. pm2 runs daily.py immediately on start, so start it at a

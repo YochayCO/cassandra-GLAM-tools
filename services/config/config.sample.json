@@ -6,6 +6,13 @@
         "database": "cassandra",
         "port": 5432
     },
+    "postgresWrite": {
+        "user": "cassandra",
+        "password": "cassandra",
+        "host": "localhost",
+        "database": "cassandra",
+        "port": 5432
+    },
     "wmflabs": {
         "host": "commonswiki.analytics.db.svc.wikimedia.cloud",
         "port": 3306,
@@ -17,18 +24,13 @@
         "username": "adminUser",
         "password": "adminPassword"
     },
-    "aws": {
-        "config": {
-            "region": "eu-west-1",
-            "credentials": {
-                "accessKeyId": "XXXXXXXXXX",
-                "secretAccessKey": "XXXXXXXXXXXXXX"
+    "glamUser": {
+        "users": [
+            {
+                "username": "glam",
+                "password": "PASSWORD"
             }
-        },
-        "wikiDumpBucket": "wikimedia-dump",
-        "wikiMediacountsFolder": "mediacounts",
-        "newGlamQueueName": "XXXXXXXXXXXX",
-        "newGlamQueueUrl": "https://sqs.eu-west-1.amazonaws.com/XXXXXXX/XXXXXXXX"
+        ]
     },
     "mediacountStartDate": "2020-09-01",
     "limits": {
