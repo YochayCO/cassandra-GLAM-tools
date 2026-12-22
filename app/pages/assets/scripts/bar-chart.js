@@ -287,6 +287,7 @@ function barChart(data, minDate, maxDate, maxValue, div, userData) {
     let current_range = [ Math.round(s[0] / (width / nbFt)), Math.round(s[1] / (width / nbFt)) ];
     // Set domain with data array in that range
     x.domain(data.slice(current_range[0], current_range[1]).map(ft => ft.date));
+    if (d3.event.sourceEvent) trackChartZoom(x.domain());
     // Update zoom behavior
     svg.select(".zoom").call(zoom.transform, d3.zoomIdentity.scale(width / (s[1] - s[0])).translate(-s[0], 0));
     // Update bars
@@ -310,6 +311,7 @@ function barChart(data, minDate, maxDate, maxValue, div, userData) {
     let current_range = [ Math.round(s[0] / (width / nbFt)), Math.round(s[1] / (width / nbFt)) ];
     // Set domain
     x.domain(data.slice(current_range[0], current_range[1]).map(ft => ft.date));
+    if (d3.event.sourceEvent) trackChartZoom(x.domain());
     // update brush area
     brushView.call(brush.move, s);
     // Update bars

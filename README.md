@@ -103,6 +103,36 @@ You can see the logs by running th following command:
 pm2 logs
 ```
 
+## Usage analytics
+
+The app records page views and actions, next to the Google Analytics tag. It only checks events and forwards them to a small service on the services server, which stores them in one SQLite file. If that service is down, events are dropped and the app isn't affected.
+
+Start the service on the services server (Python 3 only, nothing to install):
+
+```bash
+cd services
+pm2 start config/ecosystem.config.js --only analytics
+pm2 save
+```
+
+Then set `analyticsServiceEndpoint` in the app's config to `http://SERVICES_HOST:8082/events` and restart the app. Without that setting, recording and the privacy page are off.
+
+No page shows the results. Export them and open the file in `tools/analytics-viewer.html`, which works offline in any browser:
+
+```bash
+ssh services "cd cassandra-GLAM-tools/services && python3 analytics_service.py export ~/analytics.sql"
+scp services:analytics.sql .
+```
+
+Don't commit the export or share it publicly.
+
+* Limits: the service can't use more than 256 MB of memory (about 25 MB is normal) or 1 GB of disk. When the file is full, new events are dropped.
+* No cookies are used. Visitors are told apart by a hash of their IP address, browser and language, with a key that changes daily. The IP address and browser are not stored.
+* The Wikimedia Cloud proxy hides visitors' IP addresses unless the domain is allowlisted. Without them, visitor counts are too low, and sessions are pieced together from the page each visitor came from.
+* Events are deleted after 12 months.
+* To track a new action, add it to `EVENT_DATA` in `app/lib/analytics.js`, then call `trackEvent` in the page or add it to `app/pages/assets/scripts/usage-events.js`.
+* If you change what is collected or for how long, update `app/pages/privacy.hbs`.
+
 ## Starting local postgres instance using docker compose
 
 ```bash

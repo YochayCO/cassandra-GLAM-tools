@@ -1,5 +1,13 @@
 {{#> mainWrapper}}
 <style>
+	.legal-links {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 8px 24px;
+		margin-top: 32px;
+		font-size: 14px;
+	}
+
 	.main-container {
 		margin-inline-start: var(--sidebar-width);
 		padding: 38px;
@@ -205,6 +213,12 @@
 			<a id="paginateNext">&raquo;</a>
 		</div>
 		<div class="glams-boxes" id="glamsContainer"></div>
+		<footer class="legal-links">
+			{{#if @root.usageAnalytics}}
+			<a href="/privacy">{{langDict.privacyStatement}}</a>
+			{{/if}}
+			<a href="https://wikitech.wikimedia.org/wiki/Wikitech:Cloud_Services_End_User_Terms_of_use" target="_blank" rel="noopener noreferrer" lang="en" dir="ltr">Wikimedia Cloud Services Terms of Use</a>
+		</footer>
 	</main>
 </div>
 <script>

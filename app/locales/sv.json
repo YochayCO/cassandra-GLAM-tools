@@ -14,6 +14,7 @@
     "githubRepository": "GitHub repository"
   },
   "description": "Beskrivning",
+  "privacyStatement": "Integritetsmeddelande",
   "learnMore": "Om rapporten",
   "viewGraph": "Visa graf",
   "results": "Resultat",

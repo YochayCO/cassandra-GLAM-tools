@@ -36,6 +36,16 @@ hbs.registerPartial(
   )
 );
 
+hbs.registerPartial(
+  "analytics",
+  fs.readFileSync(
+    path.join(__dirname, "../pages/views/templates/analytics.hbs"),
+    {
+      encoding: "utf-8",
+    }
+  )
+);
+
 hbs.registerHelper("ifOr", function (v1, v2, options) {
   if (v1 || v2) {
     return options.fn(this);

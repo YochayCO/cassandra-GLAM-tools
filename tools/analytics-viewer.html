@@ -1,0 +1,408 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- Blocks all network access, so the dump can't leave this computer -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'">
+<title>GLAM Wiki Dashboard usage</title>
+<style>
+  :root { --main: #0079c4; --accent: #a68300; --ink: #222; --muted: #595959; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #f8f8f8; color: var(--ink); font-family: Arimo, Arial, sans-serif; }
+  main { max-width: 1200px; margin: 0 auto; padding: 32px 16px; }
+  h1 { margin: 0; font-size: 32px; font-weight: normal; }
+  h2 { margin: 0 0 4px; font-size: 18px; }
+  .note { margin: 0 0 8px; font-size: 13px; color: var(--muted); }
+  .panel { min-width: 0; padding: 16px 20px; border-radius: 8px; background: #fff; }
+  .grid { display: grid; gap: 16px; margin: 16px 0; grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr)); }
+  .tiles { grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); }
+  .tile-value { font-size: 32px; }
+  .warning { padding: 12px 16px; border-left: 4px solid var(--accent); background: #fff; font-size: 14px; line-height: 1.5; }
+  .drop { margin: 20px 0; padding: 20px; border: 2px dashed #999; border-radius: 8px; background: #fff; line-height: 1.5; }
+  .drop.over { border-color: var(--main); }
+  .error { color: #a3180f; }
+  pre { overflow-x: auto; padding: 12px; border-radius: 4px; background: #f0f0f0; font-size: 13px; }
+  .periods { display: flex; flex-wrap: wrap; gap: 8px; }
+  .periods button { padding: 6px 12px; border: 1px solid #bbb; border-radius: 8px; background: #fff; color: var(--ink); font: inherit; cursor: pointer; }
+  .periods button[aria-pressed="true"] { border-color: var(--main); background: var(--main); color: #fff; }
+  .chart { display: flex; align-items: flex-end; gap: 2px; height: 160px; margin-top: 32px; border-bottom: 1px solid #ccc; }
+  .bucket { position: relative; flex: 1; height: 100%; display: flex; align-items: flex-end; }
+  .bucket:hover, .bucket:focus { background: #eee; outline: none; }
+  .bucket-bar { width: 100%; max-width: 24px; margin: 0 auto; border-radius: 4px 4px 0 0; background: var(--main); }
+  .tip { display: none; position: absolute; bottom: 100%; left: 50%; z-index: 1; transform: translateX(-50%); padding: 6px 10px; border-radius: 4px; background: #222; color: #fff; font-size: 12px; white-space: nowrap; }
+  .bucket.first .tip { left: 0; transform: none; }
+  .bucket.last .tip { left: auto; right: 0; transform: none; }
+  .bucket:hover .tip, .bucket:focus .tip { display: block; }
+  .axis { display: flex; justify-content: space-between; margin-top: 4px; font-size: 12px; color: var(--muted); }
+  table { width: 100%; border-collapse: collapse; font-size: 14px; }
+  th { font-weight: normal; font-size: 12px; color: var(--muted); }
+  th, td { padding: 6px 0 6px 12px; text-align: right; vertical-align: top; }
+  th:first-child, td:first-child { width: 100%; padding-left: 0; text-align: left; overflow-wrap: anywhere; }
+  .row-bar { height: 6px; margin-top: 4px; border-radius: 0 4px 4px 0; background: var(--main); }
+  details { padding: 8px 0; border-bottom: 1px solid #eee; font-size: 14px; }
+  summary { cursor: pointer; }
+  details ol { padding-left: 24px; line-height: 1.6; overflow-wrap: anywhere; }
+  time { color: var(--muted); font-variant-numeric: tabular-nums; }
+</style>
+</head>
+<body>
+<main>
+  <h1>GLAM Wiki Dashboard usage</h1>
+  <div class="drop" id="drop">
+    <label for="file">Choose a database dump, or drop it here:</label>
+    <input type="file" id="file" accept=".sql,.gz,.dump,.txt">
+    <p class="note">The file is read on this computer and isn't uploaded anywhere.</p>
+    <p id="status" role="status"></p>
+    <details>
+      <summary>How to make a dump</summary>
+      <p>Run these on your computer, one after the other:</p>
+      <pre>ssh services "cd cassandra-GLAM-tools/services &amp;&amp; python3 analytics_service.py export ~/analytics.sql"
+scp services:analytics.sql .</pre>
+    </details>
+  </div>
+  <div id="report"></div>
+</main>
+<script>
+"use strict";
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+const PERIODS = [7, 30, 90, 365, null]; // null: everything
+const MAX_DAILY_BARS = 120; // longer periods are shown by week
+const MAX_JOURNEY_STEPS = 8;
+const LATEST_SESSIONS = 50;
+
+const PAGE_LABELS = {
+  home: "Home",
+  about: "About",
+  join: "Join us",
+  contact: "Contact",
+  privacy: "Privacy",
+  overview: "Organization overview",
+  search: "File search results",
+  file: "File page",
+  "category-network": "Category network",
+  "unused-files": "Unused files",
+  recommender: "Suggestions",
+  "user-contributions": "User contributions",
+  usage: "Usage",
+  "page-views": "Views",
+};
+const ACTION_LABELS = {
+  report_download: "Download PDF report",
+  report_date_change: "Change overview date",
+  search: "Search",
+  granularity_change: "Change time unit",
+  chart_zoom: "Zoom chart",
+  sort_change: "Sort list",
+  item_select: "Select item",
+  subcategory_change: "Switch subcategory",
+  unused_filter: "Toggle unused only",
+  dataset_download: "Download data",
+  help_open: "Open explanation",
+};
+const ZOOM_SPANS = [[31, "Up to a month"], [92, "Up to 3 months"], [366, "Up to a year"], [Infinity, "More than a year"]];
+
+// ---------- Reading the dump ----------
+
+const ESCAPES = { b: "\b", f: "\f", n: "\n", r: "\r", t: "\t", v: "\v" };
+
+function parseValue(raw) {
+  if (raw === "\\N") return null;
+  return raw.replace(/\\(.)/g, (_, char) => ESCAPES[char] || char);
+}
+
+/** Rows of a table in a plain pg_dump, as objects. Null if the table isn't there. */
+function readTable(dump, table) {
+  const header = new RegExp(`^COPY (?:"?\\w+"?\\.)?"?${table}"? \\((.*)\\) FROM stdin;\\r?\\n`, "m").exec(dump);
+  if (!header) return null;
+  const columns = header[1].split(", ").map((name) => name.replace(/"/g, ""));
+  const rows = [];
+  let position = header.index + header[0].length;
+  while (position < dump.length) {
+    let end = dump.indexOf("\n", position);
+    if (end === -1) end = dump.length;
+    const line = dump.slice(position, end).replace(/\r$/, "");
+    if (line === "\\.") return rows;
+    const values = line.split("\t");
+    if (values.length !== columns.length) break;
+    rows.push(Object.fromEntries(columns.map((column, i) => [column, parseValue(values[i])])));
+    position = end + 1;
+  }
+  throw new Error("The dump is cut off. Try making it again.");
+}
+
+// Postgres writes "2026-12-22 14:31:38.123456+00"
+function parseTimestamp(text) {
+  const [, date, time, offset, minutes] = /^(\S+) ([\d:]+(?:\.\d{1,3})?)\d*([+-]\d{2})(?::?(\d{2}))?$/.exec(text);
+  return Date.parse(`${date}T${time}${offset}:${minutes || "00"}`);
+}
+
+async function readFile(file) {
+  const start = new Uint8Array(await file.slice(0, 5).arrayBuffer());
+  if (start[0] === 0x1f && start[1] === 0x8b) {
+    return new Response(file.stream().pipeThrough(new DecompressionStream("gzip"))).text();
+  }
+  if (String.fromCharCode(...start) === "PGDMP") {
+    throw new Error("This dump is in Postgres's custom format. Make it again without -Fc.");
+  }
+  return file.text();
+}
+
+function parseDump(dump) {
+  const rows = readTable(dump, "analytics_events");
+  if (!rows) {
+    throw new Error("No analytics_events data found. See 'How to make a dump'.");
+  }
+  const events = rows
+    .map((row) => ({ ...row, id: Number(row.id), at: parseTimestamp(row.occurred_at), data: JSON.parse(row.data) }))
+    .sort((a, b) => a.at - b.at || a.id - b.id);
+  const glamNames = new Map((readTable(dump, "glams") || []).map((glam) => [glam.name, glam.fullname]));
+  return { events, glamNames };
+}
+
+// ---------- Calculating ----------
+
+const toDay = (at) => new Date(at).toISOString().slice(0, 10);
+const isView = (event) => event.event === "page_view";
+const stepLabel = (event) =>
+  isView(event) ? PAGE_LABELS[event.page_type] || event.page_type : ACTION_LABELS[event.event] || event.event;
+
+function groupBy(items, getKey) {
+  const groups = new Map();
+  for (const item of items) {
+    const key = getKey(item);
+    if (key === null || key === undefined) continue;
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(item);
+  }
+  return groups;
+}
+
+const countDistinct = (events, column) => new Set(events.map((event) => event[column])).size;
+
+/** Rows of { label, count, sessions } for a table, most sessions first. */
+function tally(events, getLabel, { countBy, limit = 20 } = {}) {
+  return [...groupBy(events, getLabel)]
+    .map(([label, group]) => ({
+      label,
+      count: countBy ? countDistinct(group, countBy) : group.length,
+      sessions: countDistinct(group, "session_id"),
+    }))
+    .sort((a, b) => b.sessions - a.sessions || b.count - a.count)
+    .slice(0, limit);
+}
+
+/** A session's steps, with immediate repeats collapsed into one. */
+function getSteps(session) {
+  return session.map(stepLabel).filter((step, i, steps) => step !== steps[i - 1]);
+}
+
+function countPaths(paths) {
+  const counts = new Map();
+  for (const path of paths) counts.set(path, (counts.get(path) || 0) + 1);
+  return [...counts]
+    .map(([label, sessions]) => ({ label, sessions }))
+    .sort((a, b) => b.sessions - a.sessions)
+    .slice(0, 15);
+}
+
+function getJourneys(sessions) {
+  return countPaths(sessions.map((session) => {
+    const steps = getSteps(session);
+    return steps.slice(0, MAX_JOURNEY_STEPS).join(" → ") + (steps.length > MAX_JOURNEY_STEPS ? " → …" : "");
+  }));
+}
+
+function getSubJourneys(sessions) {
+  return countPaths(sessions.flatMap((session) => {
+    const steps = getSteps(session);
+    const triples = steps.slice(2).map((_, i) => steps.slice(i, i + 3).join(" → "));
+    return [...new Set(triples)]; // once per session
+  }));
+}
+
+function getBuckets(events, firstDay, lastDay) {
+  const start = Date.parse(firstDay);
+  const days = (Date.parse(lastDay) - start) / DAY_MS + 1;
+  const size = days > MAX_DAILY_BARS ? 7 : 1;
+  const groups = groupBy(events, (event) => Math.floor((event.at - start) / DAY_MS / size));
+  return Array.from({ length: Math.ceil(days / size) }, (_, i) => {
+    const group = groups.get(i) || [];
+    return {
+      name: (size === 7 ? "Week from " : "") + toDay(start + i * size * DAY_MS),
+      views: group.filter(isView).length,
+      sessions: countDistinct(group, "session_id"),
+      visitors: countDistinct(group, "visitor_id"),
+    };
+  });
+}
+
+function describe(event) {
+  if (isView(event)) {
+    const scope = [event.glam, event.subcategory, event.file].filter(Boolean).join(" / ");
+    return scope ? `${stepLabel(event)}: ${scope}` : stepLabel(event);
+  }
+  const details =
+    event.event === "granularity_change" ? event.granularity
+    : event.event === "chart_zoom" ? `${event.data.from} to ${event.data.to}`
+    : event.event === "unused_filter" ? (event.data.on ? "on" : "off")
+    : Object.values(event.data).join(", ");
+  return details ? `${stepLabel(event)} (${details})` : stepLabel(event);
+}
+
+// ---------- Showing ----------
+
+/** Always sets text, never HTML: page addresses in the dump come from the public. */
+function el(tag, props = {}, ...children) {
+  const node = document.createElement(tag);
+  const { style, ...rest } = props;
+  Object.assign(node, rest);
+  Object.assign(node.style, style);
+  node.append(...children);
+  return node;
+}
+
+const panel = (title, note, ...children) =>
+  el("section", { className: "panel" }, el("h2", {}, title), note ? el("p", { className: "note" }, note) : "", ...children);
+
+function renderTable(rows, firstHeader, countHeader) {
+  if (!rows.length) return el("p", {}, "Nothing recorded");
+  const max = Math.max(...rows.map((row) => row.sessions));
+  const headers = [firstHeader, countHeader, "Sessions"].filter((header) => header !== undefined);
+  return el("table", {},
+    el("thead", {}, el("tr", {}, ...headers.map((header) => el("th", {}, header)))),
+    el("tbody", {}, ...rows.map((row) => el("tr", {},
+      el("td", {}, row.label, el("div", { className: "row-bar", style: { width: `${(row.sessions / max) * 100}%` } })),
+      ...(countHeader === undefined ? [] : [el("td", {}, row.count.toLocaleString())]),
+      el("td", {}, row.sessions.toLocaleString())
+    )))
+  );
+}
+
+function renderChart(buckets) {
+  const max = Math.max(1, ...buckets.map((bucket) => bucket.views));
+  const bars = buckets.map((bucket, i) => el("div",
+    { className: `bucket${i === 0 ? " first" : ""}${i === buckets.length - 1 ? " last" : ""}`, tabIndex: 0 },
+    el("div", { className: "bucket-bar", style: { height: `${(bucket.views / max) * 100}%` } }),
+    el("div", { className: "tip" }, `${bucket.name}: ${bucket.views} views, ${bucket.sessions} sessions, ${bucket.visitors} visitors`)
+  ));
+  return [
+    el("div", { className: "chart" }, ...bars),
+    el("div", { className: "axis" }, el("span", {}, buckets[0].name), el("span", {}, buckets[buckets.length - 1].name)),
+  ];
+}
+
+function renderSession(session) {
+  const minutes = Math.ceil((session[session.length - 1].at - session[0].at) / 60000);
+  const started = new Date(session[0].at).toISOString().slice(0, 16).replace("T", " ");
+  return el("details", {},
+    el("summary", {}, `${started} · ${session.length} ${session.length === 1 ? "step" : "steps"} · ${minutes} min · ${session[0].lang}`),
+    el("ol", {}, ...session.map((event) =>
+      el("li", {}, el("time", {}, new Date(event.at).toISOString().slice(11, 19)), ` ${describe(event)}`)
+    ))
+  );
+}
+
+function renderTile(name, value, note) {
+  return el("div", { className: "panel" },
+    el("div", {}, name),
+    el("div", { className: "tile-value" }, value.toLocaleString()),
+    note ? el("p", { className: "note" }, note) : ""
+  );
+}
+
+function renderReport({ events: allEvents, glamNames }, days) {
+  const lastDay = toDay(allEvents[allEvents.length - 1].at);
+  const firstDay = days ? toDay(Date.parse(lastDay) - (days - 1) * DAY_MS) : toDay(allEvents[0].at);
+  const events = allEvents.filter((event) => event.at >= Date.parse(firstDay));
+  const views = events.filter(isView);
+  const actions = events.filter((event) => !isView(event));
+  const sessions = [...groupBy(events, (event) => event.session_id).values()];
+  const buckets = getBuckets(events, firstDay, lastDay);
+  const withoutIp = views.filter((event) => event.has_client_ip !== "t").length;
+
+  const glamLabel = (event) => event.glam && (glamNames.get(event.glam) || event.glam);
+  const within = (column) => (event) => event[column] && `${glamLabel(event)} / ${event[column].replace(/_/g, " ")}`;
+  const scope = (event) =>
+    event.file ? "Single file" : event.subcategory ? "Subcategory" : event.glam ? "Whole organization" : "General pages";
+  const zoomSpan = ({ data }) => {
+    const span = (Date.parse(data.to) - Date.parse(data.from)) / DAY_MS;
+    return ZOOM_SPANS.find(([max]) => span <= max)[1];
+  };
+  const chartEvents = events.filter((event) => isView(event) || event.event === "granularity_change");
+  const zooms = events.filter((event) => event.event === "chart_zoom");
+
+  const periods = el("nav", { className: "periods", ariaLabel: "Period" }, ...PERIODS.map((period) => {
+    const button = el("button", { type: "button", onclick: () => renderReport({ events: allEvents, glamNames }, period) },
+      period ? `Last ${period} days` : "Everything");
+    button.setAttribute("aria-pressed", period === days);
+    return button;
+  }));
+
+  document.querySelector("#report").replaceChildren(
+    periods,
+    el("p", { className: "note", style: { marginTop: "8px" } }, `${firstDay} to ${lastDay}, the last day in the dump. All times are in UTC.`),
+    withoutIp > views.length / 2
+      ? el("p", { className: "warning" }, el("strong", {}, "Visitor counts are probably too low. "),
+          "Wikimedia's proxy didn't pass on most visitors' IP addresses, so people with the same browser version and language count as one visitor. Sessions are more reliable.")
+      : "",
+    el("div", { className: "grid tiles" },
+      renderTile("Page views", views.length),
+      renderTile("Sessions", sessions.length, "Visits, ending after 30 quiet minutes"),
+      renderTile("Daily visitors, added up", countDistinct(events, "visitor_id"), "Someone who visits on 3 days counts 3 times"),
+      renderTile("Pages per session", Number((views.length / sessions.length).toFixed(1)))
+    ),
+    panel(buckets[0].name.startsWith("Week") ? "Page views per week" : "Page views per day",
+      `Highest: ${Math.max(...buckets.map((bucket) => bucket.views)).toLocaleString()}. Hover over a bar for details.`, ...renderChart(buckets)),
+    el("div", { className: "grid" },
+      panel("Common journeys", `What people did from the start of a session, up to ${MAX_JOURNEY_STEPS} steps.`, renderTable(getJourneys(sessions), "Journey")),
+      panel("Common sub-journeys", "Three steps in a row, anywhere in a session.", renderTable(getSubJourneys(sessions), "Steps"))
+    ),
+    el("div", { className: "grid" },
+      panel("Actions", "", renderTable(tally(actions, stepLabel), "", "Times")),
+      panel("Pages", "", renderTable(tally(views, stepLabel), "", "Views")),
+      panel("Organizations", "", renderTable(tally(views, glamLabel), "", "Views")),
+      panel("Scope", "What the page covered.", renderTable(tally(views, scope), "", "Views")),
+      panel("Time unit in charts", "Includes each chart's default, so not everyone chose it.",
+        renderTable(tally(chartEvents, (event) => event.granularity, { countBy: "page_id" }), "", "Pages")),
+      panel("Period after zooming", "", renderTable(tally(zooms, zoomSpan), "", "Zooms")),
+      panel("Subcategories", "", renderTable(tally(views, within("subcategory")), "", "Views")),
+      panel("Files", "", renderTable(tally(views, within("file")), "", "Views")),
+      panel("Dashboard language", "English is the default.", renderTable(tally(views, (event) => event.lang), "", "Views")),
+      panel("Browser language", "The language people's browsers ask for.", renderTable(tally(views, (event) => event.browser_lang), "", "Views")),
+      panel("Came from", "Other sites linking here.", renderTable(tally(views, (event) => event.referrer_host), "", "Views"))
+    ),
+    panel("Latest sessions", `The last ${LATEST_SESSIONS} at most. Open one to see every step.`,
+      ...sessions.sort((a, b) => b[b.length - 1].at - a[a.length - 1].at).slice(0, LATEST_SESSIONS).map(renderSession))
+  );
+}
+
+async function openFile(file) {
+  const status = document.querySelector("#status");
+  document.querySelector("#report").replaceChildren();
+  status.className = "";
+  status.textContent = "Reading…";
+  try {
+    const dump = parseDump(await readFile(file));
+    if (!dump.events.length) throw new Error("The analytics_events table is empty.");
+    renderReport(dump, 30);
+    status.textContent = `${file.name}: ${dump.events.length.toLocaleString()} events`;
+  } catch (error) {
+    status.className = "error";
+    status.textContent = error.message;
+  }
+}
+
+const drop = document.querySelector("#drop");
+document.querySelector("#file").addEventListener("change", ({ target }) => target.files[0] && openFile(target.files[0]));
+drop.addEventListener("dragover", (event) => { event.preventDefault(); drop.classList.add("over"); });
+drop.addEventListener("dragleave", () => drop.classList.remove("over"));
+drop.addEventListener("drop", (event) => {
+  event.preventDefault();
+  drop.classList.remove("over");
+  if (event.dataTransfer.files[0]) openFile(event.dataTransfer.files[0]);
+});
+</script>
+</body>
+</html>

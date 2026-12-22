@@ -14,6 +14,7 @@
     "githubRepository": "GitHub repository"
   },
   "description": "Descrição",
+  "privacyStatement": "Declaração de privacidade",
   "learnMore": "Saiba mais",
   "viewGraph": "Ver gráfico",
   "results": "resultados",

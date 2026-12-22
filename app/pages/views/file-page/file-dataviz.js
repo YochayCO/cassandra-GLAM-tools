@@ -655,6 +655,7 @@ function lineChart(div, data, image_data) {
 		if (d3.event.sourceEvent && d3.event.sourceEvent.type === "brush") return; // ignore zoom-by-brush
 		const t = d3.event.transform;
 		x.domain(t.rescaleX(x2).domain());
+		if (d3.event.sourceEvent) trackChartZoom(x.domain());
 		path.attr("d", valueline);
 
 		image_path.attr("d", image_valueline);
@@ -673,6 +674,7 @@ function lineChart(div, data, image_data) {
 		if (d3.event.sourceEvent && d3.event.sourceEvent.type === "zoom") return; // ignore brush-by-zoom
 		const s = d3.event.selection || x2.range();
 		x.domain(s.map(x2.invert, x2));
+		if (d3.event.sourceEvent) trackChartZoom(x.domain());
 		path.attr("d", valueline);
 		image_path.attr("d", image_valueline);
 		gX.call(xAxis);

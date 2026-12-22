@@ -6,6 +6,16 @@ const cwd = path.join(__dirname, "..");
 module.exports = {
     apps: [
       {
+        // Usage analytics from the web app. Only needs the standard library, so no venv.
+        name: "analytics",
+        cwd,
+        script: "analytics_service.py",
+        interpreter: "python3",
+        args: "serve",
+        max_memory_restart: "100M",
+        restart_delay: 5000
+      },
+      {
         name: "new-glam-listener",
         cwd,
         script: "new_glam_listener.py",

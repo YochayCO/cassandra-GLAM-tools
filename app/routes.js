@@ -14,6 +14,7 @@ const {
 } = require("./lib/db.js");
 const { authenticateAdmin } = require("./middlewares/auth");
 const { createMonthlyReport } = require("./lib/reports/monthly/index.js");
+const usageAnalytics = require("./lib/analytics");
 const crypto = require("crypto");
 
 function isValidGlam(glam) {
@@ -25,6 +26,9 @@ function isValidGlam(glam) {
 }
 
 module.exports = function (app) {
+  // Read by the templates
+  app.locals.usageAnalytics = usageAnalytics.isEnabled;
+
   app.use("/views/templates/:file", function (req, res) {
     if (req.params.file.endsWith("hbs")) {
       res.renderWithLocal(`views/templates/${req.params.file}`);
@@ -54,6 +58,14 @@ module.exports = function (app) {
     const glams = await getAllGlams();
     res.renderWithLocal("contact.hbs", { glams });
   });
+
+  if (usageAnalytics.isEnabled) {
+    app.get("/privacy", async function (req, res) {
+      const glams = await getAllGlams();
+      res.renderWithLocal("privacy.hbs", { glams });
+    });
+    app.post("/api/events", usageAnalytics.handleEvent);
+  }
 
   app.get("/cassandra-app", (req, res) => {
     // health check

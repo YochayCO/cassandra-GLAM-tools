@@ -11,6 +11,7 @@
     "password": "adminPassword"
   },
   "newGlamServiceEndpoint": "https://example.com/create",
+  "analyticsServiceEndpoint": "http://services-host:8082/events",
   "glamUser": {
     "users": [
       {
