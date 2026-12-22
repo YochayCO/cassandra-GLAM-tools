@@ -22,7 +22,23 @@ def _daily_insert(glams, filepath, date_val, pos, should_exit):
     finally:
         close_glams_connections(glams)
 
+def _fill_gaps_in_process(start_date, end_date, glams):
+    # Single-worker mode: load the days in this process. A worker process would hold its own
+    # copy of all glams' image lists (plus the manager's), ~8GB extra, which OOM-killed large days.
+    failed_dates = []
+    date_val = start_date
+    while date_val < end_date:
+        try:
+            _daily_insert(glams, get_nfs_file_path(date_val), date_val, 0, None)
+        except Exception as err:
+            failed_dates.append(date_val)
+            logging.error(f"Failed loading mediacounts for {date_val}: {err!r}")
+        date_val = date_val + timedelta(days=1)
+    return failed_dates
+
 def fill_gaps(start_date, end_date, glams, num_of_workers):
+    if num_of_workers == 1:
+        return _fill_gaps_in_process(start_date, end_date, glams)
     date_val = start_date
     futures = []
     dates = []

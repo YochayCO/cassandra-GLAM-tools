@@ -35,12 +35,20 @@ dump_exists() { [ -f "$NFS_DIR/$(date -d "$1" +%Y)/mediacounts.$1.v00.tsv.bz2" ]
 run_with_retry() {
   local desc="$1"; shift
   local attempt
+  local rc
   for (( attempt = 1; attempt <= MAX_ATTEMPTS; attempt++ )); do
-    if "$@"; then
-      return 0
+    "$@"
+    rc=$?
+    (( rc == 0 )) && return 0
+    if (( rc == 137 )); then   # SIGKILL, i.e. OOM-killed: retrying would only fail the same way
+      log "FAILED $desc: killed (exit 137, likely out of memory). Not retrying; stopping, daily cron NOT re-enabled."
+      exit 1
     fi
-    log "  attempt $attempt/$MAX_ATTEMPTS of $desc failed"
-    (( attempt < MAX_ATTEMPTS )) && sleep "$RETRY_WAIT"
+    log "  attempt $attempt/$MAX_ATTEMPTS of $desc failed (exit $rc)"
+    if (( attempt < MAX_ATTEMPTS )); then
+      sleep "$RETRY_WAIT"
+      maybe_run_daily   # don't skip the daily run while waiting out a failure
+    fi
   done
   log "FAILED $desc after $MAX_ATTEMPTS attempts. Stopping; daily cron NOT re-enabled."
   exit 1
@@ -94,14 +102,14 @@ refresh_views() {
   log "DONE  $1 (views refreshed)"
 }
 
-log "===== backfill_months starting (resume after DB crash) ====="
-log "START November (from Nov 8; re-running it since the DB crashed right after it)"
-fill_days 2026-11-08 2026-12-01
-refresh_views "November"
-
-log "START December (Dec 1-7, Dec 12-13; daily.py covers Dec 8-11 and Dec 14 onward)"
-fill_days 2026-12-01 2026-12-08
+log "===== backfill_months starting (resume after Dec 5 OOM) ====="
+# October/November done; Dec 1-4 backfilled; daily.py loaded Dec 8-11 and Dec 14-19.
+# Dec 5 was OOM-killed repeatedly (fixed: fill_gaps.py now runs in-process with 1 worker);
+# daily.py was skipped Dec 21-22 while retrying, so Dec 20 is backfilled too.
+log "START December (Dec 5-7, Dec 12-13, Dec 20; daily.py covers Dec 21 onward)"
+fill_days 2026-12-05 2026-12-08
 fill_days 2026-12-12 2026-12-14
+fill_days 2026-12-20 2026-12-21
 refresh_views "December"
 maybe_run_daily
 
