@@ -1,4 +1,5 @@
 const stringify = require('csv-stringify');
+const { sendCsvDownload } = require('./lib/csv-download');
 
 Date.prototype.toISODateString = function () {
     let offset = this.getTimezoneOffset() * 60 * 1000;
@@ -722,29 +723,13 @@ var usageDataset = function (req, res, next, db) {
     query += ` group by gil_to
                 order by usage desc, gil_to`;
 
-    db.query(query, parameters, (err, dbres) => {
-        if (!err) {
-            res.set('Content-Type', 'text/csv');
-            let stringifier = stringify({ 'delimiter': ';', 'record_delimiter': 'windows' });
-            stringifier.pipe(res);
-            stringifier.write(["File", "Project", "Page"]);
-            dbres.rows.forEach(function (row) {
-                let i = 0;
-                while (i < row.gil_wiki.length) {
-                    let line = [
-                        row.gil_to,
-                        row.gil_wiki[i],
-                        row.gil_page_title[i]
-                    ];
-                    stringifier.write(line);
-                    i++;
-                }
-            });
-            stringifier.end();
-        } else {
-            next(new Error(err));
-        }
-    });
+    // This can be the largest response in the app
+    sendCsvDownload(res, db, {
+        query,
+        parameters,
+        header: ["File", "Project", "Page"],
+        rowToLines: (row) => row.gil_wiki.map((wiki, i) => [row.gil_to, wiki, row.gil_page_title[i]])
+    }).catch(next);
 }
 
 var usageFile = function (req, res, next, db) {

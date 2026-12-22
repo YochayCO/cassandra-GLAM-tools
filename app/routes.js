@@ -79,9 +79,11 @@ module.exports = function (app) {
     if (isValidGlam(glam)) {
       let forDate;
       if (req.query.date) {
-        try {
-          forDate = dateFns.parse(req.query.date, dbDateFormat, new Date());
-        } catch (e) {}
+        const parsedDate = dateFns.parse(req.query.date, dbDateFormat, new Date());
+        // parse() returns an Invalid Date instead of throwing
+        if (dateFns.isValid(parsedDate)) {
+          forDate = parsedDate;
+        }
       }
       const data = await getReportData(glam, forDate);
       res.renderWithLocal("views/index.hbs", { glams, glam, data });

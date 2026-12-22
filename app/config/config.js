@@ -14,6 +14,8 @@ glamUser.users.push(config.admin);
 config.admin.realm = 'Admin area';
 
 const cassandraPgPool = new Pool(config.postgres);
+// Without a listener, losing an idle connection (e.g. a database restart) stops the process
+cassandraPgPool.on('error', (err) => console.error('Idle database connection lost:', err.message));
 
 const glams = {};
 

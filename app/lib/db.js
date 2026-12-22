@@ -3,20 +3,38 @@ const { Pool } = require("pg");
 const SQL = require("@nearform/sql");
 const dateFns = require("date-fns");
 
-const pool = new Pool(config.postgres);
+const pool = config.cassandraPgPool;
+
+const GLAM_POOL_SIZE = 5;
+exports.GLAM_POOL_SIZE = GLAM_POOL_SIZE;
+
+const glamPools = {};
+// One shared pool per GLAM database, so that requests can't use up the server's connections
+function getGlamPool(database) {
+  if (!glamPools[database]) {
+    glamPools[database] = new Pool({
+      ...config.postgres,
+      database,
+      max: GLAM_POOL_SIZE,
+      connectionTimeoutMillis: 30 * 1000,
+    });
+    glamPools[database].on("error", (err) =>
+      console.error(`Idle connection to ${database} lost:`, err.message)
+    );
+  }
+  return glamPools[database];
+}
 
 async function query(sql) {
   return await pool.query(sql);
 }
 
 function generateAppGlamFromDb(element) {
-  const glam = {
-    ...element,
-    connection: new Pool({
-      ...config.postgres,
-      database: element.database,
-    }),
-  };
+  const glam = { ...element };
+  // Not enumerable: glams are sent as JSON, and a pool in use can't be serialized
+  Object.defineProperty(glam, "connection", {
+    value: getGlamPool(element.database),
+  });
 
   if (element.lastrun) {
     glam.lastrun = element.lastrun;
