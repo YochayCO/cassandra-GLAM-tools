@@ -7,17 +7,21 @@ const { GLAM_POOL_SIZE } = require("./db");
 const MAX_DOWNLOADS = GLAM_POOL_SIZE - 2;
 // In practice, a stalled download is stopped after up to twice this time
 const STALL_TIMEOUT_MS = 60 * 1000;
+const QUERY_TIMEOUT = "5min";
 const ROWS_PER_FETCH = 100;
 
 let activeDownloads = 0;
 
-async function* readLines(client, header, rowToLines) {
+async function* readLines(client, res, header, rowToLines) {
+  const fetchRows = () => client.query(`FETCH ${ROWS_PER_FETCH} FROM download`);
   yield header;
-  let rows;
-  do {
-    ({ rows } = await client.query(`FETCH ${ROWS_PER_FETCH} FROM download`));
+  let { rows } = await fetchRows();
+  // Only start now, because the first rows can take the database longer than this
+  res.setTimeout(STALL_TIMEOUT_MS, () => res.destroy());
+  while (rows.length > 0) {
     for (const row of rows) yield* rowToLines(row);
-  } while (rows.length > 0);
+    ({ rows } = await fetchRows());
+  }
 }
 
 /**
@@ -34,12 +38,12 @@ async function sendCsvDownload(res, pool, { query, parameters, header, rowToLine
   try {
     client = await pool.connect();
     await client.query("BEGIN READ ONLY");
+    await client.query(`SET LOCAL statement_timeout = '${QUERY_TIMEOUT}'`);
     await client.query(`DECLARE download NO SCROLL CURSOR FOR ${query}`, parameters);
 
     res.set("Content-Type", "text/csv");
-    res.setTimeout(STALL_TIMEOUT_MS, () => res.destroy());
     await pipeline(
-      readLines(client, header, rowToLines),
+      readLines(client, res, header, rowToLines),
       stringify({ delimiter: ";", record_delimiter: "windows" }),
       res
     );
