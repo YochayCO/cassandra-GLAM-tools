@@ -1,31 +1,38 @@
 const puppeteer = require("puppeteer");
 
 /**
- * @type {import("puppeteer").Browser}
+ * A promise, so that simultaneous first requests share one browser
+ * @type {Promise<import("puppeteer").Browser>}
  */
-let puppeteerInstance;
-async function getPuppeteerInstance() {
-  if (!puppeteerInstance) {
-    puppeteerInstance = await puppeteer.launch({
+let browserPromise;
+function getPuppeteerInstance() {
+  if (!browserPromise) {
+    browserPromise = puppeteer.launch({
       headless: true,
       args: ["--no-sandbox", "--disable-dev-shm-usage"],
     });
+    const reset = () => {
+      browserPromise = undefined;
+    };
+    browserPromise.then((browser) => browser.once("disconnected", reset), reset);
   }
-  return puppeteerInstance;
+  return browserPromise;
 }
 exports.getPuppeteerInstance = getPuppeteerInstance;
 
 async function printPDF(html) {
   const instance = await getPuppeteerInstance();
   const page = await instance.newPage();
-  await page.setContent(html, {
-    waitUntil: "networkidle0",
-  });
-  const pdfBuffer = await page.pdf({
-    format: "A4",
-    printBackground: true,
-  });
-  await page.close();
-  return pdfBuffer;
+  try {
+    await page.setContent(html, {
+      waitUntil: "networkidle0",
+    });
+    return await page.pdf({
+      format: "A4",
+      printBackground: true,
+    });
+  } finally {
+    await page.close();
+  }
 }
 exports.printPDF = printPDF;
