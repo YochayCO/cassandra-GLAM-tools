@@ -1,4 +1,6 @@
 const express = require("express");
+// Sends errors from async routes to the error handler. Otherwise they stop the process.
+require("express-async-errors");
 const apicache = require("apicache").options({ debug: false }).middleware;
 const Sentry = require("@sentry/node");
 const hbs = require("./lib/hbs");
@@ -9,7 +11,6 @@ const app = express();
 if (config.sentry) {
   Sentry.init({ dsn: config.sentry.DSN });
   app.use(Sentry.Handlers.requestHandler());
-  app.use(Sentry.Handlers.errorHandler());
 }
 app.use(require("morgan")("common"));
 app.use(express.json());
@@ -27,6 +28,10 @@ app.use("/admin", require("./routes/admin"));
 app.get("*", async function (req, res) {
   res.sendStatus(404);
 });
+if (config.sentry) {
+  // Only sees errors from routes registered before it
+  app.use(Sentry.Handlers.errorHandler());
+}
 
 const port = +process.env.PORT || 8081;
 
