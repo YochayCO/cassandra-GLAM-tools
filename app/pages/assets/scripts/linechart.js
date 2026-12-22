@@ -760,6 +760,7 @@ function lineChart(div, data) {
     var t = d3.event.transform;
 
     x.domain(t.rescaleX(x2).domain());
+    if (d3.event.sourceEvent) trackChartZoom(x.domain());
 
     lineChart.select(".line").attr("d", valueline);
 
@@ -781,6 +782,7 @@ function lineChart(div, data) {
     const s = d3.event.selection || x2.range();
 
     x.domain(s.map(x2.invert, x2));
+    if (d3.event.sourceEvent) trackChartZoom(x.domain());
 
     path.attr("d", valueline);
     if (SHOWN_SEC_LINE) {

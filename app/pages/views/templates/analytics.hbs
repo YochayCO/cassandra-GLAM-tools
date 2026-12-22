@@ -1,0 +1,16 @@
+<!-- Global site tag (gtag.js) - Google Analytics -->
+<script async src="https://www.googletagmanager.com/gtag/js?id=G-PWBL363J70"></script>
+<script>
+  window.dataLayer = window.dataLayer || [];
+  function gtag() { dataLayer.push(arguments); }
+  gtag('js', new Date());
+
+  gtag('config', 'G-PWBL363J70');
+</script>
+<!-- Self-hosted analytics. The stubs keep pages working if it is off or the script doesn't load. -->
+<script>
+  window.trackEvent = window.trackChartZoom = function () { };
+</script>
+{{#if @root.usageAnalytics}}
+<script defer src="/assets/scripts/usage-events.js"></script>
+{{/if}}

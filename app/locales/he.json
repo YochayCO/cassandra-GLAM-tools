@@ -14,6 +14,7 @@
     "githubRepository": "GitHub repository"
   },
   "description": "תיאור",
+  "privacyStatement": "הצהרת פרטיות",
   "learnMore": "מידע נוסף",
   "viewGraph": "לצפייה בגרף",
   "results": "תוצאות",

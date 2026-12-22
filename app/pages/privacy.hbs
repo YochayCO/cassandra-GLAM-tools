@@ -1,0 +1,126 @@
+{{#> mainWrapper}}
+<style>
+  .main-container {
+    margin-inline-start: var(--sidebar-width);
+    padding: 38px;
+    min-height: 100vh;
+  }
+
+  .privacy-content {
+    max-width: 760px;
+    line-height: 1.5;
+  }
+
+  .privacy-content h1 {
+    margin-top: 0;
+    font-size: 34px;
+    font-weight: normal;
+  }
+
+  .privacy-table {
+    overflow-x: auto;
+  }
+
+  .privacy-content table {
+    width: 100%;
+    border-collapse: collapse;
+  }
+
+  .privacy-content th,
+  .privacy-content td {
+    padding: 10px 12px;
+    border-bottom: 1px solid #ddd;
+    text-align: left;
+    vertical-align: top;
+  }
+</style>
+<div class="pusher">
+  {{> sidebar}}
+  <main class="main-container">
+    <article class="privacy-content" lang="en" dir="ltr">
+      <h1>Privacy Statement of GLAM Wiki Dashboard</h1>
+      <p>Last updated: 22 December 2026</p>
+      <p>
+        GLAM Wiki Dashboard is run by Wikimedia Israel. We measure how the dashboard is used so that we can improve it.
+        You don't need an account to browse it, and we don't ask for your name, email address or Wikimedia username.
+      </p>
+
+      <h2>What we collect</h2>
+      <div class="privacy-table">
+        <table>
+          <thead>
+            <tr>
+              <th>Information</th>
+              <th>What we use it for</th>
+              <th>How long it is kept</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>Our own usage statistics.</strong> Pages viewed, actions such as searches, downloads and chart
+                settings, dashboard and browser language, and the site you came from. We record that you searched, but not
+                what for.</td>
+              <td>Understanding which features, organizations and languages matter to visitors</td>
+              <td>12 months</td>
+            </tr>
+            <tr>
+              <td><strong>A daily visitor code.</strong> A scrambled code made from your browser type, language settings
+                and, where available, IP address. We don't store the browser type or IP address in these statistics.</td>
+              <td>Counting visitors and seeing which actions belong to the same visit</td>
+              <td>12 months. The key used to make the codes is replaced daily, so codes can't be linked across days</td>
+            </tr>
+            <tr>
+              <td><strong>Google Analytics.</strong> Google receives your IP address, browser and device details, and the
+                addresses of the pages you view, which can include file searches. It sets cookies to recognize returning
+                visitors.</td>
+              <td>Visitor statistics</td>
+              <td>Up to 14 months for data about individual visitors. Summary statistics may be kept longer</td>
+            </tr>
+            <tr>
+              <td><strong>Server logs.</strong> The time and address of each request, which can include file searches, and
+                the network address it came from. This is normally the address of Wikimedia's proxy, not yours.</td>
+              <td>Fixing problems and preventing abuse</td>
+              <td>For as long as needed for these purposes</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <p>
+        We also store your language choice in a cookie, and whether you closed an announcement in your browser's storage.
+        Pages load fonts and code from Google, Cloudflare, jsDelivr and BootstrapCDN, which receive your IP address and
+        browser details when they do.
+      </p>
+
+      <h2>Your choices</h2>
+      <p>
+        Our own statistics skip browsers that send a "Do Not Track" or "Global Privacy Control" signal. To opt out of
+        Google Analytics, block cookies or use
+        <a href="https://tools.google.com/dlpage/gaoptout" target="_blank" rel="noopener noreferrer">Google's opt-out add-on</a>.
+        For questions or requests about your information, write to
+        <a href="mailto:main.office@wikimedia.org.il">main.office@wikimedia.org.il</a>.
+      </p>
+
+      <h2>Who can see it, and how it is protected</h2>
+      <p>
+        We take reasonable measures to protect this information, including limiting access to our statistics and
+        scrambling visitor codes as described above. Google handles the data it receives under
+        <a href="https://policies.google.com/privacy" target="_blank" rel="noopener noreferrer">its own privacy policy</a>.
+        Information we collect may also be available to the Wikimedia Foundation, volunteer administrators, and other
+        Wikimedia Cloud Services (WMCS) developers. The administrators of this project are bound by the
+        <a href="https://wikitech.wikimedia.org/wiki/Wikitech:Cloud_Services_Terms_of_use" target="_blank" rel="noopener noreferrer">Wikimedia
+          Cloud Services Terms of Use for Administrators and Developers</a>.
+      </p>
+
+      <h2>Where it is processed</h2>
+      <p>
+        WMCS is hosted and operated in the United States. By using GLAM Wiki Dashboard, you acknowledge and understand
+        that collection, use, storage, and other processing of your information (personal or otherwise) as outlined in this
+        Privacy Statement will take place in the United States. You understand that your information also may be
+        transferred to other countries, and that the United States and such other countries may have different or less
+        stringent data protection laws than your country. Furthermore, you acknowledge that your Personal Information will
+        be governed by this Privacy Statement, rather than the Wikimedia Foundation's Privacy Policy.
+      </p>
+    </article>
+  </main>
+</div>
+{{/mainWrapper}}

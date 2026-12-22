@@ -51,6 +51,7 @@ function searchFiles(force) {
 	if (force){
 		if (search.length >= 3){
 			let db = window.location.href.split("/")[3];
+			trackEvent('search', { target: 'files' });
 			search = search.replace(/\s/g,"_");
 			window.location.href = "/"+db+"/search/"+search;
 		} else {
