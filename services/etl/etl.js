@@ -1,5 +1,5 @@
 const config = require("../config/config.js");
-const mariadb = require("mariadb");
+const { connect } = require("./commons.js");
 
 const log = (...args) =>
   console.log(new Date().toLocaleString() + ":", ...args);
@@ -7,7 +7,7 @@ const log = (...args) =>
 const CONST_USE_PER_QUERY = 10;
 const CONST_CAT_PER_QUERY = 40;
 
-var wikiCaller;
+var commons;
 var images;
 var catQueue;
 var catHead = 0;
@@ -53,13 +53,9 @@ async function wikiOpen(starting_cat) {
   log("===========================================");
   log("Loading categories...");
 
-  let temp_query =
-    "select cat_subcats, cat_files from category where cat_title='" +
-    starting_cat.replace(/\'/g, "''") +
-    "'";
-  const rows = await wikiCaller.query(temp_query);
-  catQueue[0].cat_subcats = rows[0].cat_subcats;
-  catQueue[0].cat_files = rows[0].cat_files;
+  const { cat_subcats, cat_files } = await commons.getCategory(starting_cat);
+  catQueue[0].cat_subcats = cat_subcats;
+  catQueue[0].cat_files = cat_files;
   await getLevelChilds();
 }
 
@@ -76,22 +72,13 @@ async function getLevelChilds() {
   }
 
   log("At " + catHead + " of " + catFreeTail);
-  var RQ = "";
-  var originalHead = catHead;
-  while (
-    catHead < catFreeTail &&
-    catHead < originalHead + CONST_CAT_PER_QUERY
-  ) {
-    if (catHead > originalHead) RQ += ",";
-    RQ += "'" + catQueue[catHead].page_title.replace(/'/g, "''") + "'";
-    catHead++;
-  }
+  const categories = catQueue.slice(catHead, catHead + CONST_CAT_PER_QUERY).map((cat) => cat.page_title);
+  catHead += categories.length;
 
-  var query = buildCategoryQuery(RQ);
-  const rows = await wikiCaller.query(query);
+  const rows = await commons.getSubcategories(categories);
   for (var k = 0; k < rows.length; k++) {
-    var newPage = rows[k].page_title.toString();
-    var father = rows[k].cl_to.toString();
+    var newPage = rows[k].title;
+    var father = rows[k].cl_to;
     if (searchCatQueue(newPage) == -1) {
       //prevent loops
       var fatherIndex = searchCatQueue(father);
@@ -143,7 +130,6 @@ async function afterCategories() {
 
 async function loadImages() {
   if (catHead >= catFreeTail) {
-    await loadImagesIntoDB();
     log("===========================================");
     log("Loading usages...");
     usages = [];
@@ -160,26 +146,21 @@ async function loadImages() {
 
   // TODO can be optimized looking for files number and merging little cats calls
   log("At " + catHead + " of " + catFreeTail);
-  var RQ = "'" + catQueue[catHead].page_title.replace(/'/g, "''") + "'";
+  const category = catQueue[catHead].page_title;
   catHead++;
 
-  imgIndex = 0;
-  images = [];
-
-  var query = buildImageQuery(RQ);
-  const rows = await wikiCaller.query(query);
-
-  for (var k = 0; k < rows.length; k++) {
-    images[imgIndex] = new Object();
-    images[imgIndex].img_name = rows[k].img_name.toString();
-    images[imgIndex].img_user_text = rows[k].img_user_text.toString();
-    images[imgIndex].img_timestamp = convertTimestamp(rows[k].img_timestamp);
-    images[imgIndex].img_size = rows[k].img_size;
-    images[imgIndex].cl_to = rows[k].cl_to.toString();
-    imgIndex++;
-    countImages++;
+  for await (const rows of commons.getImages(category)) {
+    images = rows.map((row) => ({
+      img_name: row.title,
+      img_user_text: row.actor_name.toString(),
+      img_timestamp: convertTimestamp(row.img_timestamp),
+      img_size: row.img_size,
+      cl_to: row.cl_to,
+    }));
+    imgIndex = images.length;
+    countImages += images.length;
+    await loadImagesIntoDB();
   }
-  await loadImagesIntoDB();
   await loadImages();
 }
 
@@ -238,19 +219,10 @@ async function loadUsages() {
     return;
   }
   log("At " + catHead + " of " + catFreeTail);
-  var RQ = "";
-  var originalHead = catHead;
-  while (
-    catHead < catFreeTail &&
-    catHead < originalHead + CONST_USE_PER_QUERY
-  ) {
-    if (catHead > originalHead) RQ += ",";
-    RQ += "'" + catQueue[catHead].page_title.replace(/'/g, "''") + "'";
-    catHead++;
-  }
+  const categories = catQueue.slice(catHead, catHead + CONST_USE_PER_QUERY).map((cat) => cat.page_title);
+  catHead += categories.length;
 
-  var query = buildUsageQuery(RQ);
-  const rows = await wikiCaller.query(query);
+  const rows = await commons.getUsages(categories);
   for (var k = 0; k < rows.length; k++) {
     usages[usagindex] = new Object();
     usages[usagindex].gil_wiki = rows[k].gil_wiki;
@@ -284,39 +256,6 @@ async function afterUsages() {
   await finalize();
 }
 
-var buildUsageQuery = function (RQ) {
-  return `SELECT gil_wiki, gil_page_title, gil_to
-    FROM globalimagelinks
-    JOIN image ON gil_to = img_name
-    JOIN page ON img_name = page_title AND page_namespace = 6
-    JOIN categorylinks ON page_id = cl_from
-    JOIN linktarget ON cl_target_id = lt_id
-    WHERE lt_namespace = 14
-    AND lt_title IN (${RQ})
-    AND gil_page_namespace_id = '0'`;
-};
-var buildImageQuery = function (RQ) {
-  return `SELECT img_name, actor_name AS img_user_text, img_timestamp, img_size, lt_title AS cl_to
-    FROM categorylinks
-    JOIN linktarget ON cl_target_id = lt_id
-    JOIN page ON page_id = cl_from
-    JOIN image ON img_name = page_title
-    JOIN actor ON img_actor = actor_id
-    WHERE lt_namespace = 14
-    AND lt_title IN (${RQ})
-    AND page_namespace = 6`;
-};
-var buildCategoryQuery = function (RQ) {
-  return `SELECT page_title, lt_title AS cl_to, cat_subcats, cat_files
-    FROM categorylinks
-    JOIN linktarget ON cl_target_id = lt_id
-    JOIN page ON page_id = cl_from
-    JOIN category ON page_title = cat_title
-    WHERE lt_namespace = 14
-    AND lt_title IN (${RQ})
-    AND page_namespace = 14`;
-};
-
 // ENTRY POINT
 if (process.argv.length != 3) {
   log("Missing GLAM name");
@@ -332,7 +271,7 @@ config.loadGlams().then(async (glams) => {
   }
 
   log("Application launched...");
-  wikiCaller = await mariadb.createConnection(config.wmflabs);
+  commons = connect(config.wmflabs);
 
   log("Working for " + glam.fullname);
   await wikiOpen(glam.category.replace(/ /g, "_"));
