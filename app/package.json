@@ -12,11 +12,13 @@
     "csv": "^5.1.1",
     "date-fns": "^2.16.1",
     "express": "^4.16.4",
+    "express-async-errors": "^3.1.1",
     "hbs": "^4.1.1",
     "http-auth": "^4.1.5",
     "joi": "^17.4.0",
     "morgan": "^1.9.1",
     "pg": "^8.6.0",
+    "pg-query-stream": "^4.2.0",
     "puppeteer": "^13.7.0"
   },
   "scripts": {

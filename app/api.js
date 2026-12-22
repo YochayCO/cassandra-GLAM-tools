@@ -1,4 +1,6 @@
 const stringify = require('csv-stringify');
+const QueryStream = require('pg-query-stream');
+const { pipeline, Transform } = require('stream');
 
 Date.prototype.toISODateString = function () {
     let offset = this.getTimezoneOffset() * 60 * 1000;
@@ -693,7 +695,17 @@ var usage = function (req, res, next, db) {
     });
 }
 
+// Each download keeps a database connection until the client has finished reading.
+// Must stay below the pool size in lib/db.js, so that pages can still load.
+const MAX_USAGE_DOWNLOADS = 3;
+let usageDownloads = 0;
+
 var usageDataset = function (req, res, next, db) {
+    if (usageDownloads >= MAX_USAGE_DOWNLOADS) {
+        res.set('Retry-After', '60').sendStatus(503);
+        return;
+    }
+
     let query = `select gil_to, array_agg(gil_wiki) as gil_wiki, array_agg(gil_page_title) as gil_page_title,
                     count(gil_page_title) as usage, count(distinct gil_wiki) as projects
                     from usages u`;
@@ -722,28 +734,32 @@ var usageDataset = function (req, res, next, db) {
     query += ` group by gil_to
                 order by usage desc, gil_to`;
 
-    db.query(query, parameters, (err, dbres) => {
-        if (!err) {
-            res.set('Content-Type', 'text/csv');
-            let stringifier = stringify({ 'delimiter': ';', 'record_delimiter': 'windows' });
-            stringifier.pipe(res);
-            stringifier.write(["File", "Project", "Page"]);
-            dbres.rows.forEach(function (row) {
-                let i = 0;
-                while (i < row.gil_wiki.length) {
-                    let line = [
-                        row.gil_to,
-                        row.gil_wiki[i],
-                        row.gil_page_title[i]
-                    ];
-                    stringifier.write(line);
-                    i++;
-                }
-            });
-            stringifier.end();
-        } else {
+    // This can be the largest response in the app, so read rows from the database only
+    // as fast as the client downloads them, instead of holding them all in memory.
+    usageDownloads++;
+    db.connect((err, client, release) => {
+        if (err) {
+            usageDownloads--;
             next(new Error(err));
+            return;
         }
+        res.set('Content-Type', 'text/csv');
+        // Don't let a stalled download keep its database connection. In practice this takes up to twice as long.
+        res.setTimeout(60 * 1000, () => res.destroy());
+        const stringifier = stringify({ 'delimiter': ';', 'record_delimiter': 'windows' });
+        stringifier.write(["File", "Project", "Page"]);
+        const rowToLines = new Transform({
+            objectMode: true,
+            transform(row, encoding, callback) {
+                row.gil_wiki.forEach((wiki, i) => this.push([row.gil_to, wiki, row.gil_page_title[i]]));
+                callback();
+            }
+        });
+        pipeline(client.query(new QueryStream(query, parameters)), rowToLines, stringifier, res, (err) => {
+            if (err) console.error('Usage dataset download stopped:', err.message);
+            usageDownloads--;
+            release(err);
+        });
     });
 }
 
