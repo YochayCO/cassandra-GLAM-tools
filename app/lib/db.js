@@ -5,6 +5,9 @@ const dateFns = require("date-fns");
 
 const pool = config.cassandraPgPool;
 
+const GLAM_POOL_SIZE = 5;
+exports.GLAM_POOL_SIZE = GLAM_POOL_SIZE;
+
 const glamPools = {};
 // One shared pool per GLAM database, so that requests can't use up the server's connections
 function getGlamPool(database) {
@@ -12,7 +15,7 @@ function getGlamPool(database) {
     glamPools[database] = new Pool({
       ...config.postgres,
       database,
-      max: 5,
+      max: GLAM_POOL_SIZE,
       connectionTimeoutMillis: 30 * 1000,
     });
     glamPools[database].on("error", (err) =>

@@ -18,7 +18,6 @@
     "joi": "^17.4.0",
     "morgan": "^1.9.1",
     "pg": "^8.6.0",
-    "pg-query-stream": "^4.2.0",
     "puppeteer": "^13.7.0"
   },
   "scripts": {
